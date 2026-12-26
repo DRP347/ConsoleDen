@@ -1,0 +1,11 @@
+{
+  "name": "consoleden",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy",
+    "test": "node --test test.mjs"
+  },
+  "devDependencies": { "wrangler": "^4.45.0" }
+}

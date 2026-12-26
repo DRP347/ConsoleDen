@@ -1,0 +1,11 @@
+{
+  "name": "consoleden",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-03-01",
+  "workers_dev": true,
+  "assets": { "directory": "./public", "binding": "SITE", "run_worker_first": true },
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }],
+  "durable_objects": { "bindings": [{ "name": "DESK", "class_name": "RentalDesk" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RentalDesk"] }],
+  "build": { "command": "node build.mjs" }
+}

@@ -8,3 +8,4 @@ partner-keys.json
 data/
 __pycache__/
 .DS_Store
+public/index.html
