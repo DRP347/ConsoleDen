@@ -1,0 +1,10 @@
+node_modules/
+.dev.vars*
+.env*
+.wrangler/
+*.sqlite*
+partner-keys.json
+*.db
+data/
+__pycache__/
+.DS_Store
