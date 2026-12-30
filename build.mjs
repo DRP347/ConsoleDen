@@ -5,7 +5,9 @@ const site = Buffer.concat(files.map(name => readFileSync("customer/" + name)));
 if (!site.toString("utf8").trimEnd().endsWith("</html>")) throw Error("Incomplete customer website");
 mkdirSync("public", {recursive: true});
 import {createHash} from 'node:crypto';
-const source=site.toString('utf8');
+const source=site.toString('utf8')
+ .replace('Plan a PS5 session in Daman, Vapi or Silvassa.', 'Request a PS5 setup at your place. Delivery is priced by distance.')
+ .replaceAll('PS5 rentals in Daman, Vapi &amp; Silvassa','PS5 rentals · Delivery priced by distance');
 const read=name=>readFileSync(name,'utf8');
 const preview=process.argv.includes('--preview');
 mkdirSync('public/art',{recursive:true});
@@ -24,7 +26,7 @@ const desktop=html.slice(html.indexOf('<style>')+7,html.indexOf('</style>')).sli
 const body=take(/<body>([\s\S]*?)<script>/);
 const data=take(/<script>(const media=[\s\S]*?)const \$=/);
 const padLine=take(/(const pad=.*;)\n/);
-if(!preview)writeFileSync('login.generated.html',read('login.html')
+writeFileSync(preview?'demo-login.html':'login.generated.html',read('login.html')
  .replace('/*FONTS*/',()=>fonts)
  .replace('%LOGO%',()=>take(/class="brand".*?(<svg.*?<\/svg>)/))
  .replace('%PAD%',()=>take(/const pad="([^"]+)"/)));
@@ -37,9 +39,9 @@ const phone=read('mobile.html')
  .replace('%steps%',()=>take(/<div class="manual">([\s\S]*?)\n <\/div>\n<\/section>/))
  .replace('%sofa%',()=>take(/<div class="etch">(<img[^>]*>)/).replace('<img','<img loading="lazy"'));
 const narrow='(max-width: 699px), (max-aspect-ratio: 2/3) and (max-width: 1024px), (max-height: 510px) and (max-width: 1050px) and (pointer: coarse)';
-const mode=preview?'true':'matchMedia('+JSON.stringify(narrow)+').matches';
-const css=preview?'':desktop;
-const boot=preview?'':original
+const mode='matchMedia('+JSON.stringify(narrow)+').matches';
+const css=desktop;
+const boot=original
  .replace(/const plans=.*;\n/,'')
  .replace(/const enquiryAPI=[\s\S]*?const routes=/,()=>'let bookingUI; function syncDraft(){bookingUI?.paint()} function book(){bookingUI=setupOrder($("#book"),()=>plan,setKit,selected,syncSelected);applyCopy()} const routes=')
  .replace("i===3?'₹500 per day on the 30-day rental':name+' · '+h","name+' · '+h")
@@ -56,8 +58,8 @@ const result=[
   '<style id="narrow" media="not all">'+read('mobile.css')+'</style>',
   '<style>'+read('order.css')+'</style>',
   '<script>const phoneMode='+mode+';if(phoneMode){document.getElementById("wide").media="not all";document.getElementById("narrow").media="all";document.querySelector("meta[name=theme-color]").content="#050b4f"}</script></head>',
-  '<body><template id="phone">'+phone+'</template>'+(preview?'':body),
-  '<script>'+data+padLine,tools,read('customize.js'),
+  '<body><template id="phone">'+phone+'</template>'+body,
+  '<script>'+data+padLine,tools,read('places.js'),read('customize.js'),
   'if(phoneMode){document.body.replaceChildren(document.getElementById("phone").content);',
   noise,read('mobile.js'),
   '}else{',boot,'}</script></body></html>'

@@ -1,14 +1,24 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ConsoleDen · Interactive demo</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#080a10;font:14px system-ui;display:flex;flex-direction:column;height:100vh;height:100dvh}nav{display:flex;align-items:center;padding:7px 12px;gap:5px;background:#141620;border-bottom:1px solid #353745;justify-content:center}span{color:#a9b0c4;margin-right:10px;font-size:12px}button{border:0;color:white;background:transparent;padding:10px 14px;border-radius:20px;cursor:pointer;font:600 14px system-ui}button[aria-pressed=true]{background:#f3f2eb;color:#131528}iframe{border:0;flex:1;width:100%;min-height:0;margin:auto}#customer{max-width:430px}iframe[hidden]{display:none}@media(max-width:380px){button{font-size:13px;padding:9px}span{margin-right:2px}}
+*{box-sizing:border-box}body{margin:0;background:#080a10;font:14px system-ui;display:flex;flex-direction:column;height:100vh;height:100dvh}nav{display:flex;align-items:center;padding:7px 12px;gap:5px;background:#141620;border-bottom:1px solid #353745;justify-content:center}span{color:#a9b0c4;margin-right:10px;font-size:12px}button{border:0;color:white;background:transparent;padding:10px 14px;border-radius:20px;cursor:pointer;font:600 14px system-ui}button[aria-pressed=true]{background:#f3f2eb;color:#131528}iframe{border:0;flex:1;width:100%;min-height:0;margin:auto}@media(max-width:520px){nav{gap:2px;padding:6px 2px}nav span{display:none}nav button{padding:10px 8px;font-size:12px}}iframe[hidden]{display:none}@media(max-width:380px){button{font-size:13px;padding:9px}span{margin-right:2px}}
 </style>
-<nav><span>Demo only</span><button aria-pressed="true">Customer</button><button aria-pressed="false">Partner desk</button></nav>
-<iframe id="customer" title="Phone demo"></iframe><iframe hidden id="partner" title="Partner demo"></iframe>
+<nav><span>Demo only</span><button aria-pressed="true">How it works</button><button aria-pressed="false">Enquiry</button><button aria-pressed="false">Partner desk</button><button aria-pressed="false">Login</button></nav>
+<iframe id="customer" title="Site demo"></iframe><iframe hidden id="partner" title="Partner demo"></iframe><iframe hidden id="signin" title="Login preview"></iframe>
 <script>
 const seed=DEMO_SEED;
 const decode=b=>new TextDecoder().decode(Uint8Array.fromBase64?Uint8Array.fromBase64(b):Uint8Array.from(atob(b),c=>c.charCodeAt(0)));
-const site=decode('CUSTOMER_SOURCE'),desk=decode('PARTNER_SOURCE');
-const [customer,partner]=document.querySelectorAll('iframe'),[one,two]=document.querySelectorAll('button');
+// Keep the frame document small, even with the entire archive embedded offline.
+const urls=new Map();
+const compact=html=>html.replace(/data:image\/(webp|png);base64,([a-zA-Z0-9+/=]+)/g,(_,ext,b)=>{
+ if(!urls.has(b)){
+   const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(b):Uint8Array.from(atob(b),c=>c.charCodeAt(0));
+   urls.set(b,URL.createObjectURL(new Blob([bytes],{type:'image/'+ext})));
+ }
+ return urls.get(b);
+});
+const site=compact(decode('CUSTOMER_SOURCE')).replaceAll(",'',hash)",",'','about:srcdoc'+hash)").replaceAll(",'','#'+",",'','about:srcdoc#'+"),desk=decode('PARTNER_SOURCE');
+const [customer,partner,signin]=document.querySelectorAll('iframe'),tabs=document.querySelectorAll('button');
+const login=compact(decode('LOGIN_SOURCE')).replace(/<script>[\s\S]*$/,'</body></html>').replace('Use your partner account to open the dashboard.','Preview only. Use the Partner desk tab to explore sample data.').replace('type="submit"', 'type="button" disabled').replace('name="password"','disabled name="password"').replace('href="/"','href="#home"').replace('href="/"','href="#home"');
 let changed=true,loaded=false,sent=false;
 window.demoState=seed;
 window.updateState=state=>{changed=window.demoState.revision!==state.revision||changed;window.demoState=structuredClone(state)};
@@ -17,8 +27,11 @@ window.acceptRequest=request=>{
  cfg.enquiries.unshift({id:request.id,created:new Date().toISOString().slice(0,19).replace('T',' '),package:p.name,duration:p.duration,...request.quote,details:{...request,answers:cfg.shop.questions.map((q,i)=>({name:q.name,answer:request.answers[i]}))}});
  sent=true;
 };
-function switchView(admin){
- one.setAttribute('aria-pressed',!admin);two.setAttribute('aria-pressed',admin);
+function switchView(index){
+ tabs.forEach((b,i)=>b.setAttribute('aria-pressed',i===index));
+ const admin=index===2;
+ signin.hidden=index!==3;
+ if(index===3){customer.hidden=partner.hidden=true;if(!signin.srcdoc)signin.srcdoc=login;return}
  customer.hidden=admin;partner.hidden=!admin;
  if(admin&&(!loaded||sent)){
     const start=sent?'Rentals':'Settings';
@@ -26,9 +39,15 @@ function switchView(admin){
     sent=false;loaded=true;
  }
  if(!admin&&changed){
-    customer.srcdoc=site.replace('/*STORE_DATA*/null','structuredClone(parent.demoState)').replace('const liveConfig=',"window.demoEnquiry=d=>parent.acceptRequest({...d,quote:quoteFor(shop,d)});const liveConfig=");
+    const route=index===1?'book':'setup-section';
+    customer.srcdoc=site.replace("const initial=location.hash.slice(1)||'home';","const initial='"+route+"';").replace('const route=location.hash.slice(1);',"const route='"+route+"';").replace('/*STORE_DATA*/null','structuredClone(parent.demoState)').replace('const liveConfig=',"window.demoEnquiry=d=>parent.acceptRequest({...d,quote:quoteFor(shop,d)});const liveConfig=");
     changed=false;
+ }else if(!admin){
+   const doc=customer.contentDocument;
+   const open=doc.querySelector('#enquiry[open]');
+   if(open&&index===0){doc.querySelectorAll('dialog[open]').forEach(x=>x.close());doc.getElementById('setup-section').scrollIntoView()}
+   else if(!open)doc.querySelector(index===1?'.top-book,#enquire':'a[href="#setup-section"]')?.click();
  }
 }
-one.onclick=()=>switchView(false);two.onclick=()=>switchView(true);switchView(false);
+tabs.forEach((b,i)=>b.onclick=()=>switchView(i));switchView(0);
 </script></html>

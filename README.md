@@ -1,14 +1,14 @@
 # ConsoleDen
 
-This Cloudflare Worker serves the rental site at / and the partner workspace at /admin. A SQLite-backed Durable Object stores enquiries, transactions, inventory and item history. Each physical unit has a unique item ID. Registering an item is independent of spending. Reuse its ID when recording a purchase or write-down.
+This Cloudflare Worker serves the rental site at / and the partner workspace at /room-7f42c9. A SQLite-backed Durable Object stores enquiries, transactions, inventory and item history. Each physical unit has a unique item ID. Registering an item is independent of spending. Reuse its ID when recording a purchase or write-down.
 
 ## Local setup
 
-Use Node 22.13 or newer. Run `npm install`, `npm test` and `npm run dev`. For local access, supply four independent random passphrases of at least 16 characters in the ignored .dev.vars file using the variable names below. The build reassembles the embedded customer website from its ordered parts.
+Use Node 22.13 or newer. Run `npm install`, `npm test` and `npm run dev`. For local access, supply a random LOGIN_DEEPAK secret of at least 16 characters in the ignored .dev.vars file using the variable names below. The build reassembles the embedded customer website from its ordered parts.
 
 ## Cloudflare
 
-Connect this repository to Workers Builds with production branch main, repository root, build command `npm run build` and deploy command `npm run deploy`. The Worker migration creates a new SQLite-backed Durable Object. Keep all partner passphrases in encrypted Worker runtime secrets. Each login is unavailable until its own secret is set. Use the partner's first name as the username.
+Connect this repository to Workers Builds with production branch main, repository root, build command `npm run build` and deploy command `npm run deploy`. The Worker migration creates a new SQLite-backed Durable Object. Keep the owner password in an encrypted Worker runtime secret. Existing Cloudflare accounts take precedence over invitations. Use the partner's first name as the username.
 
 - Deepak uses LOGIN_DEEPAK
 - Mayur uses LOGIN_MAYUR
@@ -25,7 +25,7 @@ Run `node build.mjs` to assemble the responsive site and hashed images in public
 
 The build reads the desktop artwork and original game catalogue from the ordered customer parts. The Worker embeds the most recently saved public settings in each customer page. The independent mobile.html, mobile.css and mobile.js files provide the phone layout. It activates at page load below 700 CSS pixels, for tall viewports up to 1024 pixels wide at a ratio of 2:3 or narrower, and for short touch screens in landscape. Rotate an open page to change its layout without losing the enquiry.
 
-Run `node build.mjs --preview && node preview.mjs` to write a self-contained ConsoleDen-Mobile.html one level above this directory. The offline preview always uses the mobile layout and cannot submit an enquiry. Production enquiries use the original POST /api/enquiries route.
+Run `node build.mjs --preview && node preview.mjs` to write a self-contained ConsoleDen-Preview.html one level above this directory. The responsive preview uses sample settings and local demo enquiries. Login is view-only. Production enquiries use the original POST /api/enquiries route.
 
 For the optional gesture test, install Python Playwright and its Chromium browser, generate the preview, then run `python mobile-gestures.py`. This test does not contact production.
 
@@ -41,6 +41,16 @@ The preview uses mock data in memory. Reloading clears it. It does not connect t
 
 ## Partner sessions
 
-Visit /admin and sign in using your partner name and your own Worker secret. Only configured partner names can sign in. Use an independent random password with at least 16 characters and keep it in a password manager. Sign out from the account menu on desktop or More on mobile. If a device is lost, choose Sign out on all devices. To replace a password, change the corresponding Worker secret in the production environment. Existing sessions for that partner stop working when the password changes.
+Visit /room-7f42c9 and sign in as Deepak with LOGIN_DEEPAK. The old entry and its APIs return 404. The address is public information and access depends on authentication.
+
+In the account menu or More, open Partner access. Create a link for Mayur, Suraj or Karan and send it privately to that person. The link is valid once for 24 hours. Activation displays a random password once. Save it immediately. If lost, revoke access and issue another invitation. Revocation ends sessions for that member. All partners have access to the business records. Only Deepak controls invites. Accounts configured through Cloudflare retain their original login and must still be managed there.
+
+For Cloudflare-managed accounts only, follow these steps. Use an independent random password with at least 16 characters and keep it in a password manager. Sign out from the account menu on desktop or More on mobile. If a device is lost, choose Sign out on all devices. To replace a password, change the corresponding Worker secret in the production environment. Existing sessions for that partner stop working when the password changes.
 
 The server issues an opaque cookie on successful login. Sessions expire after 30 minutes without activity or 12 hours in total. Failed attempts trigger temporary rate limits by source and account. Authenticated writes require the same origin and JSON. Basic authentication is disabled. Session and rate limit tables are separate from business records and exports. Use HTTPS for development with the secure cookie. Run npm test before deploying. No secret values belong in this repository.
+
+## Delivery
+
+Under Website settings, choose Distance pricing. Enter the public dispatch area, included one-way kilometres and whole rupees per additional kilometre. Do not use a private home address. Set one-way distances in Popular places. A configured rate replaces fixed charges. Without a rate, a saved fixed fee still applies. Unknown routes receive a quote. There is no map API or automatic route lookup.
+
+In Manage request, enter the verified one-way distance in whole kilometres, check the estimate and record the agreed price separately. Original quotes and all previously saved requests stay intact.

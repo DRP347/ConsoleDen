@@ -24,10 +24,10 @@ main{display:grid;place-items:center}form{width:min(100%,376px);margin:36px 0}
 h1{font-size:clamp(38px,4vw,52px);letter-spacing:-.055em;line-height:1.1;margin:35px 0 8px}
 p{font-size:15px;color:#a8adb9;margin:0 0 29px}
 label{display:block;font-size:14px;font-weight:700;margin:20px 0 7px}
-input,button{font:inherit;color:inherit;border-radius:7px}
-input{display:block;background:#14161a;border:1px solid #393e47;width:100%;padding:14px;min-height:52px}
+input,select,button{font:inherit;color:inherit;border-radius:7px}
+input,select{display:block;background:#14161a;border:1px solid #393e47;width:100%;padding:14px;min-height:52px}
 :focus-visible{outline:2px solid #79a7ff;outline-offset:3px}
-input:focus{outline:2px solid #679bff;outline-offset:0}
+select:focus,input:focus{outline:2px solid #679bff;outline-offset:0}
 input::placeholder{color:#888e99}
 button,a{cursor:pointer;touch-action:manipulation}button{border:0}
 button[type=submit]{background:#2861e6;color:white;min-height:51px;width:100%;font-weight:700;margin-top:26px;transition:background .16s}
@@ -70,7 +70,7 @@ a{color:inherit;text-underline-offset:4px}.back{position:absolute;bottom:24px;fo
 <h1>Sign in</h1>
 <p>Use your partner account to open the dashboard.</p>
 <label for="username">Partner name</label>
-<input name="username" id="username" autocomplete="username" autocapitalize="words" spellcheck="false" placeholder="First name" required maxlength="64">
+<select id="username" name="username" required autocomplete="username"><option value="">Choose your name</option><option>Deepak</option><option>Mayur</option><option>Suraj</option><option>Karan</option></select>
 <label for="password">Password</label>
 <div class="password"><input name="password" id="password" type="password" autocomplete="current-password" placeholder="Your password" required maxlength="1024">
 <button type="button" id="reveal" aria-label="Show password" aria-pressed="false">
@@ -78,7 +78,7 @@ a{color:inherit;text-underline-offset:4px}.back{position:absolute;bottom:24px;fo
 </button></div>
 <div role="alert" id="status"></div>
 <button type="submit">Sign in</button>
-<details><summary>Need help signing in?</summary><p>Use your first name and your own ConsoleDen password. If you need a reset, ask the person managing Cloudflare to replace your partner secret.</p></details>
+<details><summary>Need help signing in?</summary><p>New partner? Ask Deepak for a private invitation. Open it on your own device to get your password. For a lost password, ask for a reset.</p></details>
 </form>
 <a class="back" href="/">Back to the rental site</a>
 </main>
@@ -91,7 +91,46 @@ show.onclick=()=>{
   show.setAttribute('aria-pressed',String(reveal));
   show.setAttribute('aria-label',reveal?'Hide password':'Show password');
 };
+const invite=new URLSearchParams(location.hash.slice(1));
+const nameField=form.elements.username;
+let activating=invite.has('invite');
+if(activating){
+  history.replaceState(null,'',location.pathname);
+  document.querySelector('h1').textContent='Join the desk';
+  form.querySelector('p').textContent='Check your name, then activate your invitation. Your password will appear once.';
+  nameField.value=invite.get('name')||'';
+  password.disabled=true;
+  form.querySelector('.password').hidden=true;
+  form.querySelector('label[for=password]').hidden=true;
+  submit.textContent='Activate account';
+}
+async function activate(){
+  submit.disabled=true;
+  try{
+    const reply=await fetch('/admin/activate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:nameField.value,invite:invite.get('invite')}),signal:AbortSignal.timeout(14000)});
+    if(!reply.ok)throw Error();
+    const data=await reply.json();
+    invite.delete('invite');activating=false;
+    nameField.disabled=true;
+    document.querySelector('h1').textContent='Save your password';
+    form.querySelector('p').textContent='Save this password in a password manager before signing in. You’ll need it next time.';
+    form.querySelector('.password').hidden=false;
+    password.disabled=false;password.readOnly=true;password.value=data.password;
+    password.autocomplete='new-password';
+    const copy=document.createElement('button');
+    copy.type='button';copy.textContent='Copy password';copy.style.cssText='background:transparent;color:#86afff;padding:12px 0';
+    copy.onclick=async()=>{
+      try{await navigator.clipboard.writeText(password.value);copy.textContent='Copied'}
+      catch{password.type='text';password.select();copy.textContent='Select and copy your password'}
+    };
+    submit.before(copy);
+    submit.textContent='I saved it · Sign in';
+    message.textContent='';
+  }catch{message.textContent='Check your name and invitation. If it expired or was used, ask Deepak for a new link.'}
+  finally{submit.disabled=false}
+}
 form.onsubmit=async event=>{
+  if(activating){event.preventDefault();return activate()}
   event.preventDefault();
   if(submit.disabled)return;
   submit.disabled=true;submit.textContent='Signing in…';message.textContent='';
@@ -99,10 +138,12 @@ form.onsubmit=async event=>{
     const reply=await fetch('/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:form.elements.username.value,password:password.value}),signal:AbortSignal.timeout(15000)});
     if(reply.status===204){password.value='';location.replace('/admin');return}
     if(reply.status===429)message.textContent='Too many attempts. Try again in '+Math.max(1,Math.ceil(Number(reply.headers.get('Retry-After'))/60))+' min.';
-    else if(reply.status===401){message.textContent='Check your partner name and password.';password.value='';password.focus()}
+    else if(reply.status===401){message.textContent='Check your partner name and password.';if(!password.readOnly)password.value='';password.focus()}
     else message.textContent='Sign-in unavailable. Refresh and try again.';
   }catch{message.textContent='Unable to connect. Check your connection and retry.'}
   submit.disabled=false;submit.textContent='Sign in';
 };
+window.addEventListener('pagehide',()=>{password.value='';document.documentElement.style.visibility='hidden'});
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 </script>
 </body></html>

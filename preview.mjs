@@ -12,6 +12,7 @@ const seed=setup.snapshot('Deepak');
 const asset=file=>Buffer.from(readFileSync(file)).toString('base64');
 const shell=readFileSync('demo.html','utf8')
  .replace('CUSTOMER_SOURCE',asset('demo-customer.html'))
+ .replace('LOGIN_SOURCE',asset('demo-login.html'))
  .replace('PARTNER_SOURCE',asset('admin.generated.html'))
  .replace('DEMO_SEED',()=>JSON.stringify(seed));
-writeFileSync('../ConsoleDen-Mobile.html',shell);
+writeFileSync('../ConsoleDen-Preview.html',shell);

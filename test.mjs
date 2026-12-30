@@ -65,7 +65,7 @@ test("partner settings, validated totals, versions and handoffs",()=>{
  assert.deepEqual(Object.keys(desk.storefront()),["shop","revision"]);
  assert.throws(()=>desk.save("catalog",{...change,id:uid()},"Deepak"));
  const order={id:uid(),plan:0,revision:1,price:1,controllers:3,name:"Test",city:"Daman",phone:"9000000000",games:[],answers:["Home"],extras:[{name:"TV",quantity:2,fee:1}]};
- for(const bad of [{revision:0},{controllers:5},{extras:[{name:"TV",quantity:-1}]},{answers:[]},{city:"Mumbai"},{games:["fake"]}])
+ for(const bad of [{revision:0},{controllers:5},{extras:[{name:"TV",quantity:-1}]},{answers:[]},{city:"<x>"},{games:["fake"]}])
    assert.throws(()=>desk.save("request",{...order,...bad},null));
  desk.save("request",order,null);desk.save("request",order,null);
  const record=desk.snapshot("Suraj").enquiries[0];
@@ -80,4 +80,30 @@ test("partner settings, validated totals, versions and handoffs",()=>{
  assert.equal(after.entries.length,0);assert.equal(after.enquiries.length,1);
  assert.equal(after.enquiries[0].price,1849);assert.equal(after.cases[0].agreed,2000);
  assert.equal(after.changes[1].actor,"Mayur");
+});
+test("any place, trusted routes, included km and historical delivery quotes",()=>{
+ const desk=setup();
+ const shop=structuredClone(desk.storefront().shop);
+ shop.delivery={origin:'Depot',included:5,rate:12};
+ shop.areas[0].km=15;shop.areas[1].km=3;
+ const publish=revision=>desk.save('catalog',{id:uid(),revision,shop,note:'Distance'},'Deepak');
+ publish(0);
+ function request(city){
+   const order={id:uid(),revision:1,name:"Test",plan:0,phone:"9000000000",city,games:[],delivery:0,km:1};
+   desk.save('request',order,null);
+   return desk.snapshot('Deepak').enquiries[0];
+ }
+ assert.equal(request('daman').price,919);
+ assert.equal(request('Vapi').delivery,0);
+ assert.equal(request('396210').needsQuote,true);
+ const unknown=request('नाशिक, महाराष्ट्र');
+ assert.equal(unknown.delivery,null);
+ assert.equal(unknown.price,799);
+ shop.delivery.rate=15;
+ publish(1);
+ const handoff=km=>desk.save('case',{id:uid(),ref:unknown.id,km,version:0,status:'Contacted'},'Suraj');
+ assert.throws(()=>handoff(-1));
+ handoff(22);
+ assert.equal(desk.snapshot('Deepak').cases[0].delivery,204);
+ assert.equal(desk.snapshot('Deepak').enquiries[0].delivery,null);
 });

@@ -1,4 +1,4 @@
-import {initialShop,stages,quoteFor,cleanShop} from "./catalog.mjs";
+import {initialShop,stages,quoteFor,cleanShop,routePrice} from "./catalog.mjs";
 export const partners = ["Deepak", "Mayur", "Suraj", "Karan"];
 const actions = {
   "rental": [
@@ -145,7 +145,7 @@ function enquiry(d,current){
   check((d.revision??0)===revision,"Options changed. Reload the page and check the new price.");
   const quote=safeOperation(()=>quoteFor(shop,d));
   const {name,duration}=shop.plans[d.plan];
-  const details={name:text(d,"name",90,true),phone:text(d,"phone",20,true),city:text(d,"city",20,true),date:text(d,"date",10),slot:text(d,"slot",50),notes:text(d,"notes",360)};
+  const details={name:text(d,"name",90,true),phone:text(d,"phone",20,true),city:text(d,"city",80,true),date:text(d,"date",10),slot:text(d,"slot",50),notes:text(d,"notes",360)};
   check(/^(91)?[6-9]\d{9}$/.test(details.phone.replace(/[+ -]/g,"")),"Check the mobile number.");
   check(!details.date||(validDate(details.date)&&details.date>=today()),"Check date.");
   check(!details.slot||shop.slots.some(x=>x.name===details.slot),"Check your time window.");
@@ -166,7 +166,11 @@ function caseUpdate(d,actor,current){
   check(!['Confirmed','Delivered'].includes(status)||(owner&&date&&time),"Choose a partner, date and time to confirm.");
   const agreed=d.agreed??null;
   check(agreed===null||(Number.isInteger(agreed)&&agreed>=0&&agreed<=100000000),"Check the agreed price.");
-  return {id:uuid(d.id),ref,actor,status,owner,note,day:date,time,agreed,version:d.version+1};
+  const km=d.km??null;
+  check(km===null||Number.isInteger(km)&&km>=0&&km<=10000,"Check distance.");
+  const request=current.enquiries.find(x=>x.id===ref);
+  const rule=request.rule?.rate?request.rule:prev?.rule?.rate?prev.rule:current.shop.delivery;
+  return {id:uuid(d.id),ref,km,rule,delivery:routePrice(rule,km),actor,status,owner,note,day:date,time,agreed,version:d.version+1};
 }
 export function normalizeItem(d) {
   const item={code:text(d,"code",48,true).toLowerCase(),name:text(d,"name",90,true),category:text(d,"category",48,true),

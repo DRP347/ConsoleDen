@@ -22,6 +22,9 @@ export class RentalDesk extends DurableObject {
   }
   signIn(input,ip,previous){return this.sessions.signIn(input,ip,previous)}
   session(token,action){return this.sessions.session(token,action)}
+  activate(actor,invite){return this.sessions.activate(actor,invite)}
+  manage(owner,actor,action){return this.sessions.manage(owner,actor,action)}
+  access(owner){return this.sessions.access(owner)}
   storefront(){return this.store.storefront()}
   snapshot(actor){return this.store.snapshot(actor)}
   save(kind,data,actor){
@@ -72,6 +75,7 @@ async function readJSON(request,limit){
 export default {
   async fetch(request,env){
     const url=new URL(request.url);
+    const base='/room-7f42c9';
     const path=url.pathname;
     if(/^\/art\/[0-9a-f]{20}\.(webp|png)$/.test(path)&&["GET","HEAD"].includes(request.method))return env.SITE.fetch(request);
     if(path==="/"&&request.method==="GET"){
@@ -80,8 +84,8 @@ export default {
       const html=(await page.text()).replace("/*STORE_DATA*/null",()=>JSON.stringify(config).replaceAll("<","\\u003c"));
       return pageResponse(html,false);
     }
-    if(path==="/admin/")return Response.redirect(url.origin+"/admin",302);
-    const admin=path==="/admin"||path.startsWith("/admin/");
+    if(path===base+"/")return Response.redirect(url.origin+base,302);
+    const admin=path===base||path.startsWith(base+"/");
     if(!admin&&path!=="/api/enquiries")return message(404,"Unknown page");
     const desk=env.DESK.getByName("consoleden");
     const token=admin?readToken(request):"";
@@ -90,7 +94,13 @@ export default {
       if(request.headers.get("Origin")!==url.origin||!["same-origin",null].includes(request.headers.get("Sec-Fetch-Site")))return message(403,"Open ConsoleDen first.");
       if(request.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase()!=="application/json")return message(415,"Expected JSON");
     }
-    if(path==="/admin/login"&&post){
+    if(path===base+"/activate"&&post){
+      let input;
+      try{input=await readJSON(request,1024)}catch{return message(400,"Invalid request")}
+      const result=await desk.activate(input.username,input.invite);
+      return result?Response.json(result,{headers:privateHeaders}):message(403,"Invalid or expired invitation.");
+    }
+    if(path===base+"/login"&&post){
       let input;
       try{input=await readJSON(request,8192)}catch{return message(400,"Invalid request")}
       const result=await desk.signIn(input,request.headers.get("CF-Connecting-IP")||"local",token);
@@ -98,19 +108,29 @@ export default {
       if(!result.token)return message(401,"Sign-in failed.");
       return message(204,null,{"Set-Cookie":cookie(result.token)});
     }
-    const signingOut=post&&(path==="/admin/logout"||path==="/admin/logout-all");
-    const action=signingOut?path.slice(7):path==="/admin/data"?"check":"touch";
+    const signingOut=post&&(path===base+"/logout"||path===base+"/logout-all");
+    const action=signingOut?path.slice(base.length+1):path===base+"/data"?"check":"touch";
     const actor=admin&&token?await desk.session(token,action):null;
     if(signingOut)return message(204,null,{"Set-Cookie":cookie()});
-    if(request.method==="GET"&&(path==="/admin"||path==="/admin/login")){
-      if(actor&&path==="/admin/login")return message(303,null,{Location:"/admin"});
-      return pageResponse(actor?dashboard:login);
+    if(request.method==="GET"&&(path===base||path===base+"/login")){
+      if(actor&&path===base+"/login")return message(303,null,{Location:base});
+      return pageResponse((actor?dashboard:login).replaceAll('/admin',base));
     }
     if(admin&&!actor)return message(401,"Partner sign-in required.");
-    if(path==="/admin/session"&&post)return message(204,null);
-    if(path==="/admin/data"&&request.method==="GET")return Response.json(await desk.snapshot(actor),{headers:privateHeaders});
+    if(path===base+"/session"&&post)return message(204,null);
+    if(path===base+"/data"&&request.method==="GET")return Response.json(await desk.snapshot(actor),{headers:privateHeaders});
+    if(path===base+"/access"){
+      if(actor!=="Deepak")return message(403,"Owner required.");
+      if(request.method==="GET")return Response.json(await desk.access(actor),{headers:privateHeaders});
+      if(post){
+        let input;
+        try{input=await readJSON(request,1024)}catch{return message(400,"Invalid request")}
+        const result=await desk.manage(actor,input.partner,input.action);
+        return result?Response.json(result,{headers:privateHeaders}):message(409,"Refresh partner access.");
+      }
+    }
     if(!post)return message(405,"Method not allowed");
-    const kind=new Map([["/api/enquiries","request"],["/admin/record","money"],["/admin/items","inventory"],["/admin/catalog","catalog"],["/admin/case","case"]]).get(path);
+    const kind=new Map([["/api/enquiries","request"],[base+"/record","money"],[base+"/items","inventory"],[base+"/catalog","catalog"],[base+"/case","case"]]).get(path);
     if(!kind)return message(404,"Unknown action");
     let payload;
     try{payload=await readJSON(request,32768)}catch{return message(400,"Invalid or oversized request")}

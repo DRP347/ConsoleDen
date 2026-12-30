@@ -16,15 +16,51 @@ function configured(env,actor){
 export class Sessions{
   constructor(sql,env,same){
     this.sql=sql;this.env=env;this.same=same;
+    sql.exec('CREATE TABLE IF NOT EXISTS member_access (actor TEXT PRIMARY KEY, credential TEXT, invite TEXT, until_ms INTEGER)');
     sql.exec('CREATE TABLE IF NOT EXISTS partner_sessions (key TEXT PRIMARY KEY, actor TEXT, proof TEXT, expires INTEGER, idle INTEGER)');
     sql.exec('CREATE TABLE IF NOT EXISTS login_limits (key TEXT PRIMARY KEY, hits INTEGER, until_ms INTEGER)');
     sql.exec('CREATE INDEX IF NOT EXISTS limit_expiry ON login_limits(until_ms)');
   }
   first(query,...values){return this.sql.exec(query,...values).toArray()[0]}
+  member(actor){
+    if(!actor||actor==='Deepak'||configured(this.env,actor))return null;
+    return this.first('SELECT * FROM member_access WHERE actor=?',actor);
+  }
+  async manage(owner,actor,action){
+    if(owner!=='Deepak'||!partners.includes(actor)||actor==='Deepak'||configured(this.env,actor))return null;
+    if(action==='revoke'){
+      this.sql.exec('DELETE FROM member_access WHERE actor=?',actor);
+      this.sql.exec('DELETE FROM partner_sessions WHERE actor=?',actor);
+      return {revoked:true};
+    }
+    if(action!=='invite')return null;
+    const invite=randomToken(),digest=hex(await hash('invite:'+invite));
+    if(this.member(actor)?.credential)return null;
+    this.sql.exec('INSERT OR REPLACE INTO member_access VALUES(?,NULL,?,?)',actor,digest,Date.now()+86400000);
+    return {invite};
+  }
+  access(owner){
+    if(owner!=='Deepak')return [];
+    return partners.slice(1).map(actor=>{
+      const state=this.member(actor);
+      return {actor,status:configured(this.env,actor)?'Cloudflare':state?.credential?'Active':state?.until_ms>Date.now()?'Invited':'Inactive'};
+    });
+  }
+  async activate(actor,invite){
+    if(!partners.includes(actor)||!valid(invite))return null;
+    // Only server-generated, high entropy login keys can be enrolled.
+    const password=randomToken().slice(0,32);
+    const [digest,key]=await Promise.all([hash('invite:'+invite),hash(password)]);
+    const row=this.member(actor);
+    if(!row?.invite||row.until_ms<=Date.now()||!this.same(bytes.encode(row.invite),bytes.encode(hex(digest))))return null;
+    this.sql.exec('UPDATE member_access SET credential=?,invite=NULL,until_ms=NULL WHERE actor=?',hex(key),actor);
+    return {password};
+  }
   async signIn(input,ip,previous){
     const name=typeof input?.username==='string'?input.username.trim().toLowerCase():'';
     const actor=partners.find(p=>p.toLowerCase()===name);
-    const secret=configured(this.env,actor);
+    const credential=this.member(actor)?.credential;
+    const secret=configured(this.env,actor)||credential;
     const candidate=typeof input?.password==='string'?input.password:'';
     const ipKey=hex(await hash('source:'+ip));
     // Run a fixed number of digests for unknown and disabled partners too.
@@ -32,7 +68,7 @@ export class Sessions{
     const [expected,provided,key,proof,old]=await Promise.all([
       hash(secret??token),hash(candidate),hash(token),hash(token+':'+(secret??token)),hash(valid(previous)?previous:'')
     ]);
-    const correct=this.same(expected,provided)&&Boolean(secret);
+    const correct=(credential?this.same(bytes.encode(credential),bytes.encode(hex(provided)))&&this.member(actor)?.credential===credential:this.same(expected,provided))&&Boolean(secret);
     const now=Date.now();
     this.sql.exec('DELETE FROM login_limits WHERE until_ms<=?',now);
     this.sql.exec('DELETE FROM partner_sessions WHERE expires<=? OR idle<=?',now,now);
@@ -56,7 +92,7 @@ export class Sessions{
     const key=hex(await hash(token));
     const row=this.first('SELECT * FROM partner_sessions WHERE key=?',key);
     if(!row)return null;
-    const secret=configured(this.env,row.actor);
+    const secret=configured(this.env,row.actor)||this.member(row.actor)?.credential;
     const proof=hex(await hash(token+':'+(secret??'')));
     const now=Date.now();
     if(!secret||row.expires<=now||row.idle<=now||!this.same(bytes.encode(proof),bytes.encode(row.proof))){

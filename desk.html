@@ -115,7 +115,7 @@ const dateLabel=s=>new Date(s+'T12:00:00Z').toLocaleDateString('en-IN',{day:'num
 const paths={Home:'M3 11l9-8 9 8v9h-6v-6H9v6H3z',Money:'M3 5h18v14H3z M6 12h3m6 0h3',Partners:'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-5 9v-2a5 5 0 0 1 10 0v2m1-9a3 3 0 0 0 0-6m2 9a5 5 0 0 1 5 5',Rentals:'M3 6h18v12H3z M7 12h4m-2-2v4m6-3h1m1 2h1',Reports:'M3 20h18M6 16v-4m6 4V5m6 11V9'};
 const sample=JSON.parse($('#sample').textContent);let data,month='',term='',filterKind='',city='',rentalPlan='',range='',busy=false,requestId='',reverseId='',linked='',toastTimer;
 // A background refresh must not extend the idle deadline.
-const signOutButtons=()=>sample?'':button('Sign out','logout')+button('Sign out on all devices','logout-all');
+const signOutButtons=()=>sample?'':(data.actor==='Deepak'?button('Partner access','access'):'')+button('Sign out','logout')+button('Sign out on all devices','logout-all');
 if(!sample){
   const originalFetch=window.fetch.bind(window);
   const activityWindow=30*60*1000;
@@ -603,12 +603,43 @@ function matches(text){
 function gotoPage(p){
  if(page()===p)render();else location.hash=p
 }
+async function partnerAccess(action,partner){
+ if(sample||data.actor!=='Deepak')return;
+ if(action==='revoke'&&!confirm('Revoke '+partner+'’s login and all open sessions? Their business records will stay.'))return;
+ if(action==='invite'&&!confirm('Create a private invitation for '+partner+'? Any earlier unused link will expire.'))return;
+ if(document.querySelector('#detail [data-loading]'))return;
+ drawer('Partner access','<p data-loading>Loading…</p>');
+ try{
+   const res=await fetch('/admin/access',action==='access'?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({partner,action})});
+   if(!res.ok)throw Error();
+   const result=await res.json();
+   if(!$('#detail').open)return;
+   if(action==='revoke'){
+     $('#detail [data-loading]').remove();
+     return partnerAccess('access');
+   }
+   if(action==='invite'){
+     drawer('Invite '+partner,'<p>Send only to '+esc(partner)+'. This one-use link expires in 24 hours and grants full business access.</p><input id="invitation" aria-label="Private invitation" readonly>'+button('Copy link','copyInvite')+button('Done','access'));
+     const field=$('#invitation');
+     field.value=location.origin+'/admin/login#name='+encodeURIComponent(partner)+'&invite='+result.invite;
+     $('#detail').addEventListener('close',()=>field.value='',{once:true});
+     return;
+   }
+   drawer('Partner access','<p class="sub">Only you can invite or remove partners. Each partner gets their own password.</p>'+result.map(({actor,status})=>pair(actor,status)+(status==='Cloudflare'?'':(status==='Active'?'':button(status==='Invited'?'Replace link':'Invite '+actor,'invite:'+actor))+(status==='Inactive'?'':button(status==='Active'?'Revoke access':'Cancel invitation','revoke:'+actor)))).join(''));
+ }catch{if($('#detail').open)drawer('Partner access','<p>Could not update access. Check the current status before trying again.</p>'+button('Refresh','access'))}
+}
 function act(action){
  if(action==='dismiss'){document.querySelector('dialog[open]')?.close();return}
  if(action==='refresh'){load(Boolean(sample));return}
  if(action==='collapse'){document.body.classList.toggle('collapsed');return}
  if(!data)return;
  const [key,...rest]=action.split(':'),v=rest.join(':');
+ if(['access','invite','revoke'].includes(key))return partnerAccess(key,v);
+ if(key==='copyInvite'){
+   const field=$('#invitation');field.select();
+   navigator.clipboard?.writeText(field.value).then(()=>notice('Link copied'),()=>notice('Copy the selected link'));
+   return;
+ }
  if(key==='demo'&&sample){
   $('#detail').close();
   if(v==='normal'){load();return}
