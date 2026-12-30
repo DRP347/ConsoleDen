@@ -605,6 +605,7 @@ function gotoPage(p){
 }
 async function partnerAccess(action,partner){
  if(sample||data.actor!=='Deepak')return;
+ if(action==='reset'&&!confirm('Create a private password reset link for '+partner+'? The old password and sessions will stop working when the new password is saved.'))return;
  if(action==='revoke'&&!confirm('Revoke '+partner+'’s login and all open sessions? Their business records will stay.'))return;
  if(action==='invite'&&!confirm('Create a private invitation for '+partner+'? Any earlier unused link will expire.'))return;
  if(document.querySelector('#detail [data-loading]'))return;
@@ -614,18 +615,31 @@ async function partnerAccess(action,partner){
    if(!res.ok)throw Error();
    const result=await res.json();
    if(!$('#detail').open)return;
-   if(action==='revoke'){
+   if(action==='revoke'||action==='cancel-reset'){
      $('#detail [data-loading]').remove();
      return partnerAccess('access');
    }
-   if(action==='invite'){
-     drawer('Invite '+partner,'<p>Send only to '+esc(partner)+'. This one-use link expires in 24 hours and grants full business access.</p><input id="invitation" aria-label="Private invitation" readonly>'+button('Copy link','copyInvite')+button('Done','access'));
+   if(action==='invite'||action==='reset'){
+     const reset=action==='reset';
+     drawer((reset?'Reset password for ':'Invite ')+partner,'<p>Send this one-use link only to '+esc(partner)+'. It expires in '+(reset?'1 hour':'24 hours')+' and grants full business access.</p><input id="invitation" aria-label="Private invitation" readonly>'+button('Copy link','copyInvite')+button('Done','access'));
      const field=$('#invitation');
-     field.value=location.origin+'/admin/login#name='+encodeURIComponent(partner)+'&invite='+result.invite;
+     field.value=location.origin+'/admin/login#name='+encodeURIComponent(partner)+'&invite='+result.invite+(reset?'&reset=1':'');
      $('#detail').addEventListener('close',()=>field.value='',{once:true});
      return;
    }
-   drawer('Partner access','<p class="sub">Only you can invite or remove partners. Each partner gets their own password.</p>'+result.map(({actor,status})=>pair(actor,status)+(status==='Cloudflare'?'':(status==='Active'?'':button(status==='Invited'?'Replace link':'Invite '+actor,'invite:'+actor))+(status==='Inactive'?'':button(status==='Active'?'Revoke access':'Cancel invitation','revoke:'+actor)))).join(''));
+   drawer('Partner access','<p class="sub">Password set means the account is ready. Valid sessions count signed-in devices or browsers and may include idle ones.</p>'+result.map(({actor,status,sessions,resetPending})=>{
+     const ready=status==='Password set';
+     let actions='';
+     if(ready){
+       actions=button(resetPending?'Replace reset link':'Reset password','reset:'+actor);
+       if(resetPending)actions+=button('Cancel reset','cancel-reset:'+actor);
+       actions+=button('Revoke access','revoke:'+actor);
+     }else if(status!=='Cloudflare'){
+       actions=button(status==='Invited'?'Replace link':'Invite '+actor,'invite:'+actor);
+       if(status==='Invited')actions+=button('Cancel invitation','revoke:'+actor);
+     }
+     return pair(actor,status)+(ready||status==='Cloudflare'?pair('Valid sessions',String(sessions)):'')+actions;
+   }).join(''));
  }catch{if($('#detail').open)drawer('Partner access','<p>Could not update access. Check the current status before trying again.</p>'+button('Refresh','access'))}
 }
 function act(action){
@@ -634,7 +648,7 @@ function act(action){
  if(action==='collapse'){document.body.classList.toggle('collapsed');return}
  if(!data)return;
  const [key,...rest]=action.split(':'),v=rest.join(':');
- if(['access','invite','revoke'].includes(key))return partnerAccess(key,v);
+ if(['access','invite','reset','cancel-reset','revoke'].includes(key))return partnerAccess(key,v);
  if(key==='copyInvite'){
    const field=$('#invitation');field.select();
    navigator.clipboard?.writeText(field.value).then(()=>notice('Link copied'),()=>notice('Copy the selected link'));

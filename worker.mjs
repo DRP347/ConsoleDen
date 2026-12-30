@@ -22,7 +22,7 @@ export class RentalDesk extends DurableObject {
   }
   signIn(input,ip,previous){return this.sessions.signIn(input,ip,previous)}
   session(token,action){return this.sessions.session(token,action)}
-  activate(actor,invite){return this.sessions.activate(actor,invite)}
+  activate(actor,invite,password,ip){return this.sessions.activate(actor,invite,password,ip)}
   manage(owner,actor,action){return this.sessions.manage(owner,actor,action)}
   access(owner){return this.sessions.access(owner)}
   storefront(){return this.store.storefront()}
@@ -96,8 +96,8 @@ export default {
     }
     if(path===base+"/activate"&&post){
       let input;
-      try{input=await readJSON(request,1024)}catch{return message(400,"Invalid request")}
-      const result=await desk.activate(input.username,input.invite);
+      try{input=await readJSON(request,4096)}catch{return message(400,"Invalid request")}
+      const result=await desk.activate(input.username,input.invite,input.password,request.headers.get("CF-Connecting-IP")||"local");
       return result?Response.json(result,{headers:privateHeaders}):message(403,"Invalid or expired invitation.");
     }
     if(path===base+"/login"&&post){
@@ -113,7 +113,7 @@ export default {
     const actor=admin&&token?await desk.session(token,action):null;
     if(signingOut)return message(204,null,{"Set-Cookie":cookie()});
     if(request.method==="GET"&&(path===base||path===base+"/login")){
-      if(actor&&path===base+"/login")return message(303,null,{Location:base});
+      if(path===base+"/login")return pageResponse(login.replaceAll("/admin",base));
       return pageResponse((actor?dashboard:login).replaceAll('/admin',base));
     }
     if(admin&&!actor)return message(401,"Partner sign-in required.");

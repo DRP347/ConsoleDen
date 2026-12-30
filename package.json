@@ -7,5 +7,10 @@
     "deploy": "npm run build && wrangler deploy",
     "test": "node --test test.mjs auth.test.mjs"
   },
-  "devDependencies": { "wrangler": "^4.45.0" }
+  "devDependencies": {
+    "wrangler": "^4.45.0"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.0.1"
+  }
 }
