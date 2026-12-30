@@ -5,7 +5,7 @@
     "build": "node build.mjs",
     "dev": "npm run build && wrangler dev",
     "deploy": "npm run build && wrangler deploy",
-    "test": "node --test test.mjs"
+    "test": "node --test test.mjs auth.test.mjs"
   },
   "devDependencies": { "wrangler": "^4.45.0" }
 }

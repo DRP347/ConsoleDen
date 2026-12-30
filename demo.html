@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ConsoleDen · Interactive demo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080a10;font:14px system-ui;display:flex;flex-direction:column;height:100vh;height:100dvh}nav{display:flex;align-items:center;padding:7px 12px;gap:5px;background:#141620;border-bottom:1px solid #353745;justify-content:center}span{color:#a9b0c4;margin-right:10px;font-size:12px}button{border:0;color:white;background:transparent;padding:10px 14px;border-radius:20px;cursor:pointer;font:600 14px system-ui}button[aria-pressed=true]{background:#f3f2eb;color:#131528}iframe{border:0;flex:1;width:100%;min-height:0;margin:auto}#customer{max-width:430px}iframe[hidden]{display:none}@media(max-width:380px){button{font-size:13px;padding:9px}span{margin-right:2px}}
+</style>
+<nav><span>Demo only</span><button aria-pressed="true">Customer</button><button aria-pressed="false">Partner desk</button></nav>
+<iframe id="customer" title="Phone demo"></iframe><iframe hidden id="partner" title="Partner demo"></iframe>
+<script>
+const seed=DEMO_SEED;
+const decode=b=>new TextDecoder().decode(Uint8Array.fromBase64?Uint8Array.fromBase64(b):Uint8Array.from(atob(b),c=>c.charCodeAt(0)));
+const site=decode('CUSTOMER_SOURCE'),desk=decode('PARTNER_SOURCE');
+const [customer,partner]=document.querySelectorAll('iframe'),[one,two]=document.querySelectorAll('button');
+let changed=true,loaded=false,sent=false;
+window.demoState=seed;
+window.updateState=state=>{changed=window.demoState.revision!==state.revision||changed;window.demoState=structuredClone(state)};
+window.acceptRequest=request=>{
+ const cfg=window.demoState,p=cfg.shop.plans[request.plan];
+ cfg.enquiries.unshift({id:request.id,created:new Date().toISOString().slice(0,19).replace('T',' '),package:p.name,duration:p.duration,...request.quote,details:{...request,answers:cfg.shop.questions.map((q,i)=>({name:q.name,answer:request.answers[i]}))}});
+ sent=true;
+};
+function switchView(admin){
+ one.setAttribute('aria-pressed',!admin);two.setAttribute('aria-pressed',admin);
+ customer.hidden=admin;partner.hidden=!admin;
+ if(admin&&(!loaded||sent)){
+    const start=sent?'Rentals':'Settings';
+    partner.srcdoc=desk.replace("const sample=JSON.parse($('#sample').textContent);","const sample=structuredClone(parent.demoState);window.updatePreview=parent.updateState;").replace("navigation();load();","location.hash='"+start+"';navigation();load();").replace("if(!data)return;\n const p=page();navigation();","if(!data)return;parent.updateState(data);\n const p=page();navigation();");
+    sent=false;loaded=true;
+ }
+ if(!admin&&changed){
+    customer.srcdoc=site.replace('/*STORE_DATA*/null','structuredClone(parent.demoState)').replace('const liveConfig=',"window.demoEnquiry=d=>parent.acceptRequest({...d,quote:quoteFor(shop,d)});const liveConfig=");
+    changed=false;
+ }
+}
+one.onclick=()=>switchView(false);two.onclick=()=>switchView(true);switchView(false);
+</script></html>

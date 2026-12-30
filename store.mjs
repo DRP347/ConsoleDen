@@ -1,3 +1,4 @@
+import {initialShop,stages,quoteFor,cleanShop} from "./catalog.mjs";
 export const partners = ["Deepak", "Mayur", "Suraj", "Karan"];
 const actions = {
   "rental": [
@@ -117,10 +118,6 @@ const actions = {
   ]
 };
 const categories = ["Delivery", "Games & subscriptions", "Repairs", "Marketing", "Supplies", "Fees", "Other"];
-const packages = [
-  ["Solo Gaming",799,"3 hours"], ["Four-Player Party",1799,"4 hours"],
-  ["Multi-Console Event",4799,"6 hours"], ["Monthly Rental",15000,"30 days"]
-];
 const wallets = ["Cash","Bank",...partners.map(p=>p+" holds")];
 const today = () => new Date(Date.now()+19800000).toISOString().slice(0,10);
 export class InputError extends Error {}
@@ -140,16 +137,36 @@ function validDate(day) {
   const d=new Date(day+"T00:00:00Z");
   return /^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===day;
 }
-function enquiry(d) {
-  check(Number.isInteger(d.plan)&&packages[d.plan],"Select a package.");
-  const [name,price,duration]=packages[d.plan];
-  const details={name:text(d,"name",90,true),phone:text(d,"phone",20,true),city:text(d,"city",20),date:text(d,"date",10)};
+function safeOperation(fn){
+  try{return fn()}catch(e){throw new InputError(e.message)}
+}
+function enquiry(d,current){
+  const {shop,revision}=current;
+  check((d.revision??0)===revision,"Options changed. Reload the page and check the new price.");
+  const quote=safeOperation(()=>quoteFor(shop,d));
+  const {name,duration}=shop.plans[d.plan];
+  const details={name:text(d,"name",90,true),phone:text(d,"phone",20,true),city:text(d,"city",20,true),date:text(d,"date",10),slot:text(d,"slot",50),notes:text(d,"notes",360)};
   check(/^(91)?[6-9]\d{9}$/.test(details.phone.replace(/[+ -]/g,"")),"Check the mobile number.");
-  check(["Daman","Vapi","Silvassa"].includes(details.city),"Choose a service area.");
   check(!details.date||(validDate(details.date)&&details.date>=today()),"Check date.");
-  check(Array.isArray(d.games)&&d.games.length<=100&&d.games.every(g=>typeof g==="string"&&g.length<=180),"Check games.");
-  details.games=d.games;
-  return {id:uuid(d.id),package:name,price,duration,details};
+  check(!details.slot||shop.slots.some(x=>x.name===details.slot),"Check your time window.");
+  check(Array.isArray(d.games)&&d.games.length<=shop.games.length&&d.games.every(g=>shop.games.some(x=>x.name===g)),"Check games.");
+  details.games=[...new Set(d.games)];
+  details.answers=shop.questions.map((q,i)=>({name:q.name,answer:text(d.answers||{},i,200,q.required)}));
+  return {id:uuid(d.id),package:name,duration,details,revision,...quote};
+}
+function caseUpdate(d,actor,current){
+  const status=text(d,'status',24,true),owner=text(d,'owner',30),note=text(d,'note',500),ref=uuid(d.ref);
+  check(stages.includes(status)&&(!owner||partners.includes(owner)),"Check status and partner.");
+  check(current.enquiries.some(x=>x.id===ref),"Request no longer available.");
+  const prev=current.cases.find(x=>x.ref===ref);
+  check((prev?.version??0)===d.version,"Another partner changed this request. Refresh before saving.");
+  const date=text(d,'day',10),time=text(d,'time',5);
+  check(!date||validDate(date),"Check booking date.");
+  check(!time||/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time),"Check start time.");
+  check(!['Confirmed','Delivered'].includes(status)||(owner&&date&&time),"Choose a partner, date and time to confirm.");
+  const agreed=d.agreed??null;
+  check(agreed===null||(Number.isInteger(agreed)&&agreed>=0&&agreed<=100000000),"Check the agreed price.");
+  return {id:uuid(d.id),ref,actor,status,owner,note,day:date,time,agreed,version:d.version+1};
 }
 export function normalizeItem(d) {
   const item={code:text(d,"code",48,true).toLowerCase(),name:text(d,"name",90,true),category:text(d,"category",48,true),
@@ -232,17 +249,40 @@ export class Store {
   rows(kind){
     return this.sql.exec("SELECT created,body FROM records WHERE kind=? ORDER BY rowid DESC",kind).toArray().map(r=>({...JSON.parse(r.body),created:r.created}));
   }
+  storefront(){
+    const entry=this.sql.exec("SELECT body FROM records WHERE kind='catalog' ORDER BY rowid DESC LIMIT 1").toArray()[0];
+    if(!entry)return {shop:initialShop,revision:0};
+    const {shop,revision}=JSON.parse(entry.body);
+    return {shop,revision};
+  }
   snapshot(actor){
     const entries=this.rows("money").sort((a,b)=>b.day.localeCompare(a.day));
     const items=this.sql.exec("SELECT body FROM items ORDER BY code").toArray().map(x=>JSON.parse(x.body));
-    return {actor,today:today(),partners,categories,actions,entries,enquiries:this.rows("request"),items,itemEvents:this.rows("inventory")};
+    return {...this.storefront(),changes:[...this.rows("catalog"),{revision:0,actor:"ConsoleDen",shop:initialShop,note:"Original settings",created:null}],cases:this.rows("case"),actor,today:today(),partners,categories,actions,entries,enquiries:this.rows("request"),items,itemEvents:this.rows("inventory")};
   }
   save(kind,d,actor){
     check(d&&typeof d==="object","Invalid input.");
     check(kind==="request"||partners.includes(actor),"Partner sign-in required.");
+    check(["request","money","inventory","catalog","case"].includes(kind),"Unknown operation.");
     const id=uuid(d.id);
+    const saved=this.sql.exec("SELECT body FROM records WHERE kind=? AND id=?",kind,id).toArray()[0];
+    if(saved&&["catalog","case"].includes(kind)){
+      const old=JSON.parse(saved.body);
+      check(old.actor===actor,"This reference is already used.");
+      return id;
+    }
+    if(kind==="catalog"||kind==="case"){
+      let change;
+      if(kind==="catalog"){
+        const current=this.storefront();
+        check(current.revision===d.revision,"A partner changed these settings. Refresh and try again.");
+        change={id,actor,revision:current.revision+1,shop:safeOperation(()=>cleanShop(d.shop)),note:text(d,"note",120,true)};
+      }else change=caseUpdate(d,actor,this.snapshot(actor));
+      this.sql.exec("INSERT INTO records(kind,id,body) VALUES(?,?,?)",kind,id,JSON.stringify(change));
+      return id;
+    }
     const rows=kind==="money"?this.rows("money"):[];
-    const record=kind==="request"?enquiry(d):kind==="money"?money(d,actor,rows):{id,actor,...normalizeItem(d)};
+    const record=kind==="request"?enquiry(d,this.storefront()):kind==="money"?money(d,actor,rows):{id,actor,...normalizeItem(d)};
     const serialized=JSON.stringify(record);
     const prior=this.sql.exec("SELECT body FROM records WHERE kind=? AND id=?",kind,id).toArray()[0];
     if(prior){

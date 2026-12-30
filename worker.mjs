@@ -1,18 +1,28 @@
 import {DurableObject} from "cloudflare:workers";
-import dashboard from "./desk.html";
+import login from "./login.generated.html";
+import {Sessions,randomToken,lifetime} from "./auth.mjs";
+import dashboard from "./admin.generated.html";
 import {Store,InputError,partners} from "./store.mjs";
 
 const privateHeaders={
   "Cache-Control":"private, no-store",
   "X-Content-Type-Options":"nosniff",
   "X-Frame-Options":"DENY",
-  "Referrer-Policy":"no-referrer"
+  "Referrer-Policy":"no-referrer",
+  "Cross-Origin-Resource-Policy":"same-origin",
+  "Permissions-Policy":"camera=(), microphone=(), geolocation=()",
+  "Strict-Transport-Security":"max-age=31536000",
+  "X-Robots-Tag":"noindex, nofollow, noarchive"
 };
 export class RentalDesk extends DurableObject {
   constructor(ctx,env){
     super(ctx,env);
     this.store=new Store(ctx.storage.sql);
+    this.sessions=new Sessions(ctx.storage.sql,env,(a,b)=>crypto.subtle.timingSafeEqual(a,b));
   }
+  signIn(input,ip,previous){return this.sessions.signIn(input,ip,previous)}
+  session(token,action){return this.sessions.session(token,action)}
+  storefront(){return this.store.storefront()}
   snapshot(actor){return this.store.snapshot(actor)}
   save(kind,data,actor){
     try{
@@ -24,44 +34,86 @@ export class RentalDesk extends DurableObject {
     }
   }
 }
-async function authenticate(req,env){
-  const header=req.headers.get("Authorization");
-  if(!header?.startsWith("Basic "))return null;
-  try{
-    const raw=atob(header.slice(6));
-    const split=raw.indexOf(":");
-    const partner=partners.find(p=>p.toLowerCase()===raw.slice(0,split).toLowerCase());
-    if(!partner||split<0)return null;
-    const secret=env["LOGIN_"+partner.toUpperCase()];
-    if(!secret||secret.length<16)return null;
-    const bytes=new TextEncoder();
-    const [expected,submitted]=await Promise.all([secret,raw.slice(split+1)].map(s=>crypto.subtle.digest("SHA-256",bytes.encode(s))));
-    return crypto.subtle.timingSafeEqual(expected,submitted)?partner:null;
-  }catch{return null}
+const cookieName="__Host-cd_session";
+function readToken(request){
+  const pair=(request.headers.get("Cookie")||"").split(";").map(v=>v.trim()).find(v=>v.startsWith(cookieName+"="));
+  return pair?.slice(cookieName.length+1)||"";
 }
-const message=(status,text)=>new Response(text,{status,headers:privateHeaders});
+function cookie(token=""){
+  return cookieName+"="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age="+(token?lifetime:0);
+}
+function pageResponse(body,privatePage=true){
+  const nonce=randomToken();
+  const headers={
+    ...privateHeaders,
+    "Content-Type":"text/html; charset=utf-8",
+    "Content-Security-Policy":"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"
+  };
+  if(!privatePage)delete headers["X-Robots-Tag"];
+  return new Response(body.replaceAll("<script>",'<script nonce="'+nonce+'">'),{headers});
+}
+const message=(status,text,extra={})=>new Response(text,{status,headers:{...privateHeaders,...extra}});
+async function readJSON(request,limit){
+  const reader=request.body?.getReader();
+  if(!reader||Number(request.headers.get("Content-Length"))>limit)throw new Error();
+  const decoder=new TextDecoder();
+  let input="",length=0;
+  while(true){
+    const {value,done}=await reader.read();
+    if(done)break;
+    length+=value.length;
+    if(length>limit){await reader.cancel();throw new Error()}
+    input+=decoder.decode(value,{stream:true});
+  }
+  const result=JSON.parse(input+decoder.decode());
+  if(!result||typeof result!=="object"||Array.isArray(result))throw new Error();
+  return result;
+}
 export default {
   async fetch(request,env){
     const url=new URL(request.url);
     const path=url.pathname;
-    if(path==="/"&&request.method==="GET")return env.SITE.fetch(request);
+    if(/^\/art\/[0-9a-f]{20}\.(webp|png)$/.test(path)&&["GET","HEAD"].includes(request.method))return env.SITE.fetch(request);
+    if(path==="/"&&request.method==="GET"){
+      const [page,config]=await Promise.all([env.SITE.fetch(new URL("/",url)),env.DESK.getByName("consoleden").storefront()]);
+      if(!page.ok)return page;
+      const html=(await page.text()).replace("/*STORE_DATA*/null",()=>JSON.stringify(config).replaceAll("<","\\u003c"));
+      return pageResponse(html,false);
+    }
     if(path==="/admin/")return Response.redirect(url.origin+"/admin",302);
     const admin=path==="/admin"||path.startsWith("/admin/");
     if(!admin&&path!=="/api/enquiries")return message(404,"Unknown page");
-    const actor=admin?await authenticate(request,env):null;
-    if(admin&&!actor)return new Response("Partner login required.",{status:401,headers:{...privateHeaders,"WWW-Authenticate":'Basic realm="ConsoleDen partners"'}});
-    if(path==="/admin"&&request.method==="GET")return new Response(dashboard,{headers:{...privateHeaders,"Content-Type":"text/html; charset=utf-8"}});
     const desk=env.DESK.getByName("consoleden");
+    const token=admin?readToken(request):"";
+    const post=request.method==="POST";
+    if(post){
+      if(request.headers.get("Origin")!==url.origin||!["same-origin",null].includes(request.headers.get("Sec-Fetch-Site")))return message(403,"Open ConsoleDen first.");
+      if(request.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase()!=="application/json")return message(415,"Expected JSON");
+    }
+    if(path==="/admin/login"&&post){
+      let input;
+      try{input=await readJSON(request,8192)}catch{return message(400,"Invalid request")}
+      const result=await desk.signIn(input,request.headers.get("CF-Connecting-IP")||"local",token);
+      if(result.retry)return message(429,"Try again later.",{"Retry-After":String(result.retry)});
+      if(!result.token)return message(401,"Sign-in failed.");
+      return message(204,null,{"Set-Cookie":cookie(result.token)});
+    }
+    const signingOut=post&&(path==="/admin/logout"||path==="/admin/logout-all");
+    const action=signingOut?path.slice(7):path==="/admin/data"?"check":"touch";
+    const actor=admin&&token?await desk.session(token,action):null;
+    if(signingOut)return message(204,null,{"Set-Cookie":cookie()});
+    if(request.method==="GET"&&(path==="/admin"||path==="/admin/login")){
+      if(actor&&path==="/admin/login")return message(303,null,{Location:"/admin"});
+      return pageResponse(actor?dashboard:login);
+    }
+    if(admin&&!actor)return message(401,"Partner sign-in required.");
+    if(path==="/admin/session"&&post)return message(204,null);
     if(path==="/admin/data"&&request.method==="GET")return Response.json(await desk.snapshot(actor),{headers:privateHeaders});
-    if(request.method!=="POST")return message(405,"Method not allowed");
-    if(request.headers.get("Origin")!==url.origin)return message(403,"Open the application first.");
-    const kind=new Map([["/api/enquiries","request"],["/admin/record","money"],["/admin/items","inventory"]]).get(path);
+    if(!post)return message(405,"Method not allowed");
+    const kind=new Map([["/api/enquiries","request"],["/admin/record","money"],["/admin/items","inventory"],["/admin/catalog","catalog"],["/admin/case","case"]]).get(path);
     if(!kind)return message(404,"Unknown action");
-    if(!request.headers.get("Content-Type")?.startsWith("application/json"))return message(415,"Expected JSON");
-    const length=Number(request.headers.get("Content-Length"));
-    if(length<1||length>32768)return message(413,"Check request size");
     let payload;
-    try{payload=await request.json()}catch{return message(400,"Invalid JSON")}
+    try{payload=await readJSON(request,32768)}catch{return message(400,"Invalid or oversized request")}
     const result=await desk.save(kind,payload,actor);
     if(result.error)return message(400,result.error);
     return Response.json(result,{headers:privateHeaders});

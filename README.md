@@ -18,3 +18,29 @@ Connect this repository to Workers Builds with production branch main, repositor
 For CLI deployment use `npm run deploy` and `npx wrangler secret put LOGIN_DEEPAK` for each corresponding secret. Use different, randomly generated passphrases. The public enquiry form operates independently of partner access.
 
 The cloud database starts empty. Keep the existing local database and credentials private. Existing local records require a separate transfer before retiring the local server.
+
+## Mobile customer experience
+
+Run `node build.mjs` to assemble the responsive site and hashed images in public/. Deploy the generated assets with worker.mjs. The Worker serves only the named PNG/WebP files under /art/ and the existing routes. No changes to the partner credentials or stored records are required.
+
+The build reads the desktop artwork and original game catalogue from the ordered customer parts. The Worker embeds the most recently saved public settings in each customer page. The independent mobile.html, mobile.css and mobile.js files provide the phone layout. It activates at page load below 700 CSS pixels, for tall viewports up to 1024 pixels wide at a ratio of 2:3 or narrower, and for short touch screens in landscape. Rotate an open page to change its layout without losing the enquiry.
+
+Run `node build.mjs --preview && node preview.mjs` to write a self-contained ConsoleDen-Mobile.html one level above this directory. The offline preview always uses the mobile layout and cannot submit an enquiry. Production enquiries use the original POST /api/enquiries route.
+
+For the optional gesture test, install Python Playwright and its Chromium browser, generate the preview, then run `python mobile-gestures.py`. This test does not contact production.
+
+## Partner controls
+
+On a phone open More, then Website settings. On a computer choose Website settings in the sidebar. Use Sessions to edit included controllers, quantity limits and prices. A blank extra charge requires a quote. A zero fee means included. The customer chooses their quantity and sees the known total. The Worker recalculates all charges before saving. Each request keeps its own price breakdown and settings version.
+
+Extra equipment, time windows, games, delivery areas and enquiry questions can be changed in the same place. The demo suggests a screen and a racing wheel. Live extras start empty until partners publish the equipment they can offer. Add-ons do not reserve serial numbers. Confirm stock in Inventory before promising a slot. New game names without existing artwork use the controller image.
+
+Open a rental request and choose Manage request to assign a partner, schedule a time in IST and record an agreed price. Record money separately when a transaction occurs. Use a correction for journal mistakes and mark retired hardware in Inventory. Changes appear in Activity and the request history. To restore site settings, review the previous version under Change history. Download records exports private JSON for safekeeping. Do not share that export publicly.
+
+The preview uses mock data in memory. Reloading clears it. It does not connect to Cloudflare. Never enter real contact details in the demo. No live payments are collected by this app.
+
+## Partner sessions
+
+Visit /admin and sign in using your partner name and your own Worker secret. Only configured partner names can sign in. Use an independent random password with at least 16 characters and keep it in a password manager. Sign out from the account menu on desktop or More on mobile. If a device is lost, choose Sign out on all devices. To replace a password, change the corresponding Worker secret in the production environment. Existing sessions for that partner stop working when the password changes.
+
+The server issues an opaque cookie on successful login. Sessions expire after 30 minutes without activity or 12 hours in total. Failed attempts trigger temporary rate limits by source and account. Authenticated writes require the same origin and JSON. Basic authentication is disabled. Session and rate limit tables are separate from business records and exports. Use HTTPS for development with the secure cookie. Run npm test before deploying. No secret values belong in this repository.

@@ -51,3 +51,33 @@ test("enquiries, partner expenses, partial settlements, corrections and deposits
   assert.throws(()=>post("loss",5100,{ref:"pad-02"}));
   assert.equal(desk.snapshot("Deepak").entries[0].debit,"equipment:pad-02");
 });
+test("partner settings, validated totals, versions and handoffs",()=>{
+ const desk=setup();
+ const shop=structuredClone(desk.storefront().shop);
+ shop.extras=[{name:"TV",max:2,fee:400}];
+ shop.plans[0].fee=125;
+ shop.areas[0].fee=null;
+ shop.questions=[{name:"Location",required:true}];
+ const change={id:uid(),shop,revision:0,note:"Added TV"};
+ assert.throws(()=>desk.save("catalog",change,null));
+ desk.save("catalog",change,"Mayur");
+ assert.equal(desk.storefront().revision,1);
+ assert.deepEqual(Object.keys(desk.storefront()),["shop","revision"]);
+ assert.throws(()=>desk.save("catalog",{...change,id:uid()},"Deepak"));
+ const order={id:uid(),plan:0,revision:1,price:1,controllers:3,name:"Test",city:"Daman",phone:"9000000000",games:[],answers:["Home"],extras:[{name:"TV",quantity:2,fee:1}]};
+ for(const bad of [{revision:0},{controllers:5},{extras:[{name:"TV",quantity:-1}]},{answers:[]},{city:"Mumbai"},{games:["fake"]}])
+   assert.throws(()=>desk.save("request",{...order,...bad},null));
+ desk.save("request",order,null);desk.save("request",order,null);
+ const record=desk.snapshot("Suraj").enquiries[0];
+ assert.equal(record.price,1849);assert.equal(record.needsQuote,true);
+ const update={id:uid(),ref:order.id,status:"Confirmed",owner:"Mayur",version:0,agreed:2000};
+ assert.throws(()=>desk.save("case",update,"Deepak"));
+ desk.save("case",{...update,day:"2027-01-30",time:"12:00"},"Deepak");
+ assert.throws(()=>desk.save("case",{...update,id:uid(),status:"Collected"},"Suraj"));
+ shop.plans[0].price=499;shop.extras=[];
+ desk.save("catalog",{...change,id:uid(),revision:1},"Karan");
+ const after=desk.snapshot("Deepak");
+ assert.equal(after.entries.length,0);assert.equal(after.enquiries.length,1);
+ assert.equal(after.enquiries[0].price,1849);assert.equal(after.cases[0].agreed,2000);
+ assert.equal(after.changes[1].actor,"Mayur");
+});

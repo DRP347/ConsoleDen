@@ -1,0 +1,48 @@
+.wizard,#done{font:16px/1.35 Text,Arial,sans-serif;color:#121323;letter-spacing:-.02em;display:grid;gap:15px;min-width:0;padding:16px 0;overflow-wrap:anywhere}
+.wizard *,#done *{box-sizing:border-box}
+.wizard [hidden],.wizard[hidden],#done[hidden]{display:none!important}
+.wProgress,.wRow,.qty,.wPass,#breakdown div,.wGames button{display:flex;align-items:center;gap:9px}
+.wProgress{font-size:14px;font-weight:bold}.wProgress i{height:2px;flex:1;background:#ccc}.wProgress b{font:700 12px monospace;border-radius:50%;padding:7px;background:#dad8d0}
+[data-step="0"] .wProgress b:first-child,[data-step="1"] .wProgress b,[data-step="1"] .wProgress i{color:white;background:#1238ec}
+.wStep{display:grid;gap:15px;min-width:0}
+.wStep>*{min-width:0}
+.wizard label,.wizard legend,.wizard summary,.wRow{font-size:15px;font-weight:bold;display:block}
+.wizard fieldset{border:0;padding:0;margin:0}
+.wizard select,.wizard input{width:100%;min-height:46px;border-radius:5px;background:#fff;color:#101220;border:1px solid #0004;padding:10px;font:16px Text,sans-serif;margin-top:6px}
+.wizard small,#done small{font:400 14px/1.4 Text,sans-serif;display:block}
+.wPass{background:linear-gradient(120deg,#0a208e,#1747ff);border-radius:6px;color:white;isolation:isolate;position:relative;min-height:110px;padding:14px 16px;overflow:hidden}
+.wPass div{width:72%}.wPass strong{display:block;font-size:32px;letter-spacing:-.05em;line-height:1.25}
+.wPass img{position:absolute;right:-4%;width:34%;rotate:-18deg;z-index:-1;filter:drop-shadow(0 6px 3px #08082160)}
+.wRow,#breakdown div{display:flex;justify-content:space-between}
+.wRow small,#breakdown small,.wizard summary span{color:#545569;font-size:13px;margin-top:3px}
+.qty{flex:none;text-align:center;gap:4px}.qty button{width:42px;height:44px;font:24px Text,sans-serif;background:#fff;border:1px solid #0003;border-radius:6px}.qty b{min-width:25px;font-size:18px}.qty button:disabled{opacity:.45}
+.wizard details{border-block:1px solid #15172826}.wizard details+details{margin-top:-16px}
+.wizard summary{display:flex;justify-content:space-between;align-items:center;cursor:pointer;min-height:46px}
+.wizard summary:after{content:'+';font-size:21px}.wizard details[open] summary:after{content:'−'}.wizard summary span{margin-left:auto;margin-right:12px;font-weight:400}
+.wizard details>*:not(summary){margin-bottom:12px}
+.wAreas{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.wAreas label{position:relative;flex:1 0 27%;text-align:center}
+.wAreas input{position:absolute;inset:0;opacity:0;cursor:pointer;margin:0;height:100%}.wAreas span{padding:12px 5px;display:block;background:white;border-radius:5px;border:1px solid #0003}
+.wAreas input:checked+span{color:white;background:#1238ec}.wAreas input:focus-visible+span{outline:2px solid #fe7d23}
+.wGames{max-height:238px;overflow:auto}.wGames button{width:100%;padding:5px 0;text-align:left}
+.wGames img{width:42px;height:42px;object-fit:cover}.wGames i{margin-left:auto}.wGames i:before{content:'+'}.wGames [aria-pressed=true]{color:#1238ec;font-weight:bold}.wGames [aria-pressed=true] i:before{content:'✓'}
+.go{display:block;background:#1238ec;color:#fff;min-height:50px;border-radius:5px;font:700 17px Text,sans-serif;width:100%;box-shadow:0 3px #071f96;cursor:pointer}
+#editSetup{color:#1339ca;text-decoration:underline;justify-self:start;font-weight:bold;min-height:38px;margin:-8px 0}
+.wizard [role=alert]{color:#a22}.wizard [role=alert]:empty{display:none}
+#done h2{font-size:58px}
+#book .wizard,#book #done{max-width:560px;margin:auto;padding:32px 22px 48px}
+#dots{overflow-x:auto;gap:1cqw}#dots button{flex-shrink:0}
+#shelf button{flex-shrink:0}
+#home .offer p{max-width:67%;overflow-wrap:anywhere}
+#home .offer div{max-width:32%;overflow-wrap:anywhere}
+.wPass img{transition:transform .24s ease-out}
+@media(min-width:1000px){
+ #book .wizard{max-width:1000px;grid-template-columns:1fr 1fr;gap:24px 52px;align-items:start;padding-top:6vh}
+ #book .wProgress,#book .wStep,#book [role=alert]{grid-column:2}
+ #book .wPass{grid-area:1/1/4/2;min-height:460px;padding:32px;align-items:flex-end;position:sticky;top:calc(var(--bar) + 30px);background:radial-gradient(ellipse at 30% 25%,#82baff,#1747ff 45%,#061668 95%)}
+ #book .wPass img{width:78%;top:10%;right:11%}
+ #book .wPass div{width:100%;margin-top:265px}
+ #book .wPass strong{font-size:54px}
+ #book .wPass small{font-size:18px}
+}
+@media(prefers-reduced-motion:reduce){.wPass img{transition:none}}

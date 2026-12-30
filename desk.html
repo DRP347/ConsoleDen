@@ -98,6 +98,7 @@ main{padding:32px var(--gutter) 56px}
  #stock .inventory-meta{display:none}
  .footer .actions{gap:4px 14px}
 }
+#itemEditor label,#itemEditor input,#itemEditor select{min-width:0;width:100%}#itemEditor label{display:grid;gap:7px}#itemEditor .fieldpair{grid-template-columns:repeat(2,minmax(0,1fr))}.pair b{overflow-wrap:anywhere}#itemEditor .error:empty{display:none}
 </style></head>
 <body>
 <aside id="side"></aside><div id="shell"><header id="bar" class="between"></header><main><div id="warning"></div><div id="content"></div></main></div>
@@ -113,6 +114,52 @@ const money=n=>(n<0?'−':'')+new Intl.NumberFormat('en-IN',{style:'currency',cu
 const dateLabel=s=>new Date(s+'T12:00:00Z').toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'});
 const paths={Home:'M3 11l9-8 9 8v9h-6v-6H9v6H3z',Money:'M3 5h18v14H3z M6 12h3m6 0h3',Partners:'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-5 9v-2a5 5 0 0 1 10 0v2m1-9a3 3 0 0 0 0-6m2 9a5 5 0 0 1 5 5',Rentals:'M3 6h18v12H3z M7 12h4m-2-2v4m6-3h1m1 2h1',Reports:'M3 20h18M6 16v-4m6 4V5m6 11V9'};
 const sample=JSON.parse($('#sample').textContent);let data,month='',term='',filterKind='',city='',rentalPlan='',range='',busy=false,requestId='',reverseId='',linked='',toastTimer;
+// A background refresh must not extend the idle deadline.
+const signOutButtons=()=>sample?'':button('Sign out','logout')+button('Sign out on all devices','logout-all');
+if(!sample){
+  const originalFetch=window.fetch.bind(window);
+  const activityWindow=30*60*1000;
+  let touched=Date.now(),leaving=false;
+  const channel='BroadcastChannel' in window?new BroadcastChannel('cd-access'):null;
+  function lock(){
+    if(leaving)return;
+    leaving=true;
+    document.body.replaceChildren();
+    location.replace('/admin/login');
+  }
+  channel?.addEventListener('message',e=>{if(e.data==='signed-out')lock()});
+  window.fetch=async function(...args){
+    const result=await originalFetch(...args);
+    if(result.status===401)lock();
+    return result;
+  };
+  const signal=path=>originalFetch('/admin/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(12000)});
+  async function touch(){
+    if(document.hidden||Date.now()-touched<60000)return;
+    if(Date.now()-touched>=activityWindow){lock();return}
+    touched=Date.now();
+    try{if(!(await signal('session')).ok)lock()}catch{lock()}
+  }
+  for(const evt of ['keydown','pointerdown','scroll'])document.addEventListener(evt,touch,{passive:true,capture:true});
+  function checkClock(){if(Date.now()-touched>=activityWindow)lock()}
+  setInterval(checkClock,15000);
+  document.addEventListener('visibilitychange',checkClock);
+  window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+  window.addEventListener('pagehide',()=>{document.documentElement.style.visibility='hidden'});
+  document.addEventListener('click',async e=>{
+    const control=e.target.closest('[data-do="logout"],[data-do="logout-all"]');
+    if(!control||control.disabled)return;
+    control.disabled=true;
+    try{
+      if(!(await signal(control.dataset.do)).ok)throw Error();
+      channel?.postMessage('signed-out');lock();
+    }catch{
+      control.disabled=false;
+      control.textContent='Sign-out failed. Retry';
+    }
+  });
+}
+
 const wallets=()=>['Bank','Cash',...data.partners.map(p=>p+' holds')];
 const accounts=rows=>{const b={};for(const e of rows){b[e.debit]=(b[e.debit]||0)+e.amount;b[e.credit]=(b[e.credit]||0)-e.amount}return b};
 const sum=(b,k)=>Object.entries(b).reduce((n,[a,v])=>n+(a===k||a.startsWith(k+':')?v:0),0);
@@ -122,8 +169,12 @@ const monthRows=()=>entries().filter(e=>e.day.startsWith(month));
 function notice(m){$('#toast').textContent=m;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').textContent='',3800)}
 const option=(v,label,sel)=>'<option value="'+esc(v)+'" '+(v===sel?'selected':'')+'>'+esc(label)+'</option>';
 function journalRows(){return entries().filter(e=>(!range||e.day.startsWith(range))&&(!filterKind||e.kind===filterKind)&&[e.actor,e.note,e.ref,e.partner,e.category,e.day,e.debit,e.credit,e.payment_ref].join(' ').toLowerCase().includes(term.toLowerCase()))}
-const screens={Home:'Overview',Money:'Transactions',Balances:'Open balances',Rentals:'Rental requests',Equipment:'Inventory',Partners:'Partners',Reports:'Reports',Activity:'Activity'};
+/*SHOP_TOOLS*/
+/*SHOP_EDITOR*/
+let requestState='';
+const screens={Home:'Overview',Money:'Transactions',Balances:'Open balances',Rentals:'Rental requests',Equipment:'Inventory',Partners:'Partners',Reports:'Reports',Activity:'Activity',Settings:'Website settings'};
 Object.assign(paths,{
+ Settings:'M3 6h6m4 0h8M3 18h12m4 0h2M3 12h2m4 0h12M9 4v4h4V4zM5 10v4h4v-4zM15 16v4h4v-4z',
  Home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  Money:'M3 7h17m-4-4 4 4-4 4M21 17H4l4-4m-4 4 4 4',
  Balances:'M21 7H4a2 2 0 0 1 0-4h14v4M2 5v14a2 2 0 0 0 2 2h17V7m0 4h-6v5h6',
@@ -163,15 +214,15 @@ try{hiddenWidgets=JSON.parse(localStorage.getItem('cd-layout')||'[]')}catch{}
 function navigation(){
  const p=page(),who=data?.actor;
  const navFor=k=>`<a class="navitem" href="#${k}" title="${screens[k]}" aria-label="${screens[k]}" ${p===k?'aria-current="page"':''}>${icon(k)}<span>${screens[k]}</span></a>`;
- $('#side').innerHTML=`<a class="brand" href="#Home">${brand.replace('ConsoleDen','<span>ConsoleDen</span>')}</a><nav>${navFor('Home')}<div class="group">Finance</div>${['Money','Balances','Reports'].map(navFor).join('')}<div class="group">Operations</div>${['Rentals','Equipment'].map(navFor).join('')}<button class="navitem" data-do="addStock" title="Add item">${icon('Plus')}<span>Add item</span></button>${navFor('Partners')}<div class="group">Workspace</div>${navFor('Activity')}<button class="navitem" data-do="layout" title="Display settings">${icon('Sliders')}<span>Display settings</span></button></nav><div class="sidefoot"><button class="navitem" data-do="help" title="How to record money">${icon('Help')}<span>Quick guide</span></button><button class="navitem" data-do="collapse" id="collapse" title="Toggle sidebar">${icon('Panel')}<span>Collapse sidebar</span></button></div>`;
- $('#bar').innerHTML=`<a href="#Home" class="brand mobile">${brand}</a><div class="breadcrumb"><a href="#Home">Partner desk</a><i>/</i><b>${screens[p]}</b></div><div class="tools flex"><button class="searchbar" data-do="command" aria-label="Quick search">${icon('Search')}<span>Quick search</span><kbd>⌘ K</kbd></button>${button('Open balances','alerts','Inbox','square plain')}${who?`<button class="flex" data-do="profile">${avatar(who)}<span class="desktop">${esc(who)}</span></button>`:''}</div>`;
+ $('#side').innerHTML=`<a class="brand" href="#Home">${brand.replace('ConsoleDen','<span>ConsoleDen</span>')}</a><nav>${navFor('Home')}<div class="group">Finance</div>${['Money','Balances','Reports'].map(navFor).join('')}<div class="group">Operations</div>${['Rentals','Equipment'].map(navFor).join('')}<button class="navitem" data-do="addStock" title="Add item">${icon('Plus')}<span>Add item</span></button>${navFor('Partners')}<div class="group">Workspace</div>${navFor('Settings')}${navFor('Activity')}<button class="navitem" data-do="layout" title="Display settings">${icon('Sliders')}<span>Display settings</span></button></nav><div class="sidefoot"><button class="navitem" data-do="help" title="How to record money">${icon('Help')}<span>Quick guide</span></button><button class="navitem" data-do="collapse" id="collapse" title="Toggle sidebar">${icon('Panel')}<span>Collapse sidebar</span></button></div>`;
+ $('#bar').innerHTML=`<a href="#Home" class="brand mobile">${brand}</a><div class="breadcrumb"><a href="#Home">Partner desk</a><i>/</i><b>${screens[p]}</b></div><div class="tools flex"><button class="searchbar" data-do="command" aria-label="Quick search">${icon('Search')}<span>Quick search</span><kbd>⌘ K</kbd></button>${button('Open balances','alerts','Inbox','square plain')}${who?`<button class="flex" aria-label="Account and sign out" data-do="profile">${avatar(who)}<span class="desktop">${esc(who)}</span></button>`:''}</div>`;
  $('#mobileNav').innerHTML=['Home','Money','Rentals','Equipment'].map(k=>`<a href="#${k}" ${p===k?'aria-current="page"':''}>${icon(k)}${k==='Equipment'?'Inventory':k}</a>`).join('')+`<button data-do="more">${icon('More')}More</button>`;
 }
 const widgets={chart:'Income and costs',open:'Open balances',transactions:'Recent transactions',requests:'Rental requests'};
 function heading(){
  const p=page();
  const dateSelect=`<select id="period" aria-label="Reporting period">${Object.entries(ranges).map(([v,n])=>option(v,n,period)).join('')}</select>`;
- return `<div class="deskhead between"><div><h1>${p==='Home'?'Business overview':screens[p]}</h1><span class="sub" id="sync"></span></div><div class="flex">${p==='Home'?dateSelect:''}${button('Refresh data','refresh','Refresh','square')}${p==='Equipment'?button('Add item','addStock','Plus','button primary'):button('Record money','add','Plus','button primary')}</div></div>`;
+ return `<div class="deskhead between"><div><h1>${p==='Home'?'Business overview':screens[p]}</h1><span class="sub" id="sync"></span></div><div class="flex">${p==='Home'?dateSelect:''}${button('Refresh data','refresh','Refresh','square')}${p==='Settings'?button('Add session','change:plans:-1','Plus','button primary'):p==='Equipment'?button('Add item','addStock','Plus','button primary'):button('Record money','add','Plus','button primary')}</div></div>`;
 }
 function syncStatus(){
  if(!$('#sync'))return;
@@ -210,7 +261,7 @@ async function load(show=false){
    next=await res.json();
   }
   if(id!==req)return;
-  data=next;data.items??=[];data.itemEvents??=[];lastSync=Date.now();month||=data.today.slice(0,7);stale=false;$('#warning').innerHTML='';render()
+  data=next;data.shop??=structuredClone(initialShop);data.cases??=[];data.revision??=0;data.changes??=[];data.items??=[];data.itemEvents??=[];lastSync=Date.now();month||=data.today.slice(0,7);stale=false;$('#warning').innerHTML='';render()
  }catch(err){
   if(id!==req)return;
   if(data){stale=true;render();$('#warning').innerHTML=`<div class="notice between">Refresh failed. Showing the last saved view.${button('Retry','refresh')}</div>`}
@@ -308,7 +359,7 @@ function table(list){
 }
 const customerName=ref=>data.enquiries.find(r=>r.id===ref)?.details.name||ref;
 function requestRows(list){
- return list.map(q=>row('Rentals',q.details.name,q.details.city,q.package+' · '+(q.details.date||'Flexible date'),'request:'+q.id)).join('')||empty('No matching requests','Customer enquiries will appear here.')
+ return list.map(q=>row('Rentals',q.details.name,caseref(q.id)?.status||'New',q.details.city+' · '+(caseref(q.id)?.owner||'Unassigned')+' · '+q.package+' · '+(q.details.date||'Flexible date'),'request:'+q.id)).join('')||empty('No matching requests','Customer enquiries will appear here.')
 }
 function home(){
  const c=calendar();
@@ -340,8 +391,8 @@ function partners(){
 }
 function rentals(){
  const plans=[...new Set(data.enquiries.map(e=>e.package))];
- const hits=data.enquiries.filter(e=>(!city||e.details.city===city)&&(!rentalPlan||e.package===rentalPlan)&&[e.details.name,e.details.phone,e.id].join(' ').toLowerCase().includes(searchText.toLowerCase()));
- return `<div class="filter"><input type="search" id="customers" aria-label="Find customer" placeholder="Name, mobile or reference" value="${esc(searchText)}"><select id="area" aria-label="Area">${['','Daman','Vapi','Silvassa'].map(v=>option(v,v||'All areas',city)).join('')}</select><select id="rentalPlan" aria-label="Package">${['',...plans].map(v=>option(v,v||'All packages',rentalPlan)).join('')}</select></div>`+panel(hits.length+' requests',requestRows(hits))
+ const hits=data.enquiries.filter(e=>(!requestState||(caseref(e.id)?.status||'New')===requestState)&&(!city||e.details.city===city)&&(!rentalPlan||e.package===rentalPlan)&&[e.details.name,e.details.phone,e.id].join(' ').toLowerCase().includes(searchText.toLowerCase()));
+ return `<div class="filter"><input type="search" id="customers" aria-label="Find customer" placeholder="Name, mobile or reference" value="${esc(searchText)}"><select id="area" aria-label="Area">${['',...new Set([...data.shop.areas.map(x=>x.name),...data.enquiries.map(x=>x.details.city)])].map(v=>option(v,v||'All areas',city)).join('')}</select><select id="rentalPlan" aria-label="Package">${['',...plans].map(v=>option(v,v||'All packages',rentalPlan)).join('')}</select></div>`+panel(hits.length+' requests',requestRows(hits),'','<select id="caseStatus" aria-label="Request status">'+['',...stages].map(x=>option(x,x||'All statuses',requestState)).join('')+'</select>')
 }
 const types=['PS5','Controller','Racing wheel & pedals','Hard drive / SSD','TV / monitor','Headset','Cables & adapters','Other'];
 const states=['Available','Reserved','Rented','In repair','Retired'];
@@ -429,12 +480,14 @@ function reports(){
 function activity(){
  const events=entries().map(e=>[e.created,e.actor+' recorded '+label(e).toLowerCase(),e.note,money(e.amount),'entry:'+e.id]).concat(data.enquiries.map(r=>[r.created,'Request from '+r.details.name,r.package,r.details.city,'request:'+r.id]));
  for(const e of (data.itemEvents||[]))events.push([e.created,e.actor+(e.version?' updated ':' added ')+e.name,e.code,e.status,'stock:'+e.code]);
+ for(const x of data.changes)if(x.created)events.push([x.created,x.actor+' changed the website',x.note,'Version '+x.revision,'restore:'+x.revision]);
+ for(const x of data.cases)events.push([x.created,x.actor+' updated a request',x.note,x.status,'request:'+x.ref]);
  return panel('Business history',events.sort((a,b)=>b[0].localeCompare(a[0])).map(([time,title,d,v,action])=>row('Activity',title,v,stamp(time)+' · '+d,action)).join('')||empty('No activity yet'))
 }
 function render(animate=true){
  if(!data)return;
  const p=page();navigation();document.title=screens[p]+' · ConsoleDen';
- const pages={Home:home,Money:journal,Partners:partners,Rentals:rentals,Reports:reports,Balances:balancesPage,Activity:activity,Equipment:inventory};
+ const pages={Home:home,Money:journal,Partners:partners,Rentals:rentals,Reports:reports,Balances:balancesPage,Activity:activity,Equipment:inventory,Settings:settings};
  $('#content').innerHTML=heading()+`<div class="${animate?'enter':''}">${pages[p]()}</div><div class="footer between"><div class="actions">${button('Customer paid','new:rental','','link')}${button('Business expense','new:expense','','link')}${button('I paid personally','personal:'+data.actor,'','link')}</div>${button('Quick guide','help','Help','link')}</div>`;
  document.querySelectorAll('.panel').forEach((el,i)=>el.style.setProperty('--i',i));
  syncStatus();bindChart();
@@ -460,7 +513,7 @@ function requestDetails(id){
  const r=data.enquiries.find(q=>q.id===id);if(!r)return;
  const d=r.details,b=accounts(entries());
  const fields=[['Received',stamp(r.created)],['Service area',d.city],['Preferred start',[d.date,d.time].filter(Boolean).join(' ')||'Flexible'],['Venue',[d.venue,d.address,d.pin,d.landmark].filter(Boolean).join(', ')],['Email',d.email],['Map',d.maps],['Facilities',(d.facilities||[]).join(', ')],['Games',(d.games||[]).join(', ')],['Notes',d.notes],['Reference',id],['Starting price',money(r.price*100)],['Still due',amount(b,'due:'+id)],['Deposit held',money(-(b['deposit:'+id]||0))],['Advance held',money(-(b['advance:'+id]||0))]];
- drawer(d.name,`<h3>${esc(r.package)} · ${esc(r.duration)}</h3><div class="actions"><a class="button" href="tel:${d.phone.replace(/[^+0-9]/g,'')}">Call ${esc(d.phone)}</a>${button('Record payment','rental:'+id,'Plus','button primary')}</div><div>${fields.filter(x=>x[1]).map(([k,v])=>pair(k,v)).join('')}</div><h3>Linked transactions</h3>${detailRows(entries().filter(e=>e.ref===id))}`,'request:'+id)
+ drawer(d.name,`<h3>${esc(r.package)} · ${esc(r.duration)}</h3><div class="actions"><a class="button" href="tel:${d.phone.replace(/[^+0-9]/g,'')}">Call ${esc(d.phone)}</a>${button('Record payment','rental:'+id,'Plus','button primary')}</div>${handoff(r)}<div>${fields.filter(x=>x[1]).map(([k,v])=>pair(k,v)).join('')}</div><h3>Linked transactions</h3>${detailRows(entries().filter(e=>e.ref===id))}`,'request:'+id)
 }
 function settlement(key){
  const cut=key.indexOf(':'),k=key.slice(0,cut),ref=key.slice(cut+1);
@@ -575,6 +628,11 @@ function act(action){
  $('#command').close();
  if(['add','new','rental','personal','settleNow','correct','goto','balance','journal','allbalances','preview'].includes(key))$('#detail').close();
  switch(key){
+  case 'manage':manage(v);break;
+  case 'change':editSetting(rest[0],Number(rest[1]));break;
+  case 'restore':reviewVersion(Number(v));break;
+  case 'manageCase':handleCase(v);break;
+  case 'backup':backup();break;
   case 'command':search();break;
   case 'addStock':editItem();break;
   case 'editStock':editItem(v);break;
@@ -612,8 +670,8 @@ function act(action){
   case 'export':csv(journalRows());break;
   case 'reportExport':csv(monthRows());break;
   case 'monthEntries':drawer('Entries · '+month,detailRows(monthRows()));break;
-  case 'profile':drawer(data.actor,pair('Access','Partner')+pair('Workspace',sample?'Interactive sample':'ConsoleDen')+button('My account history','person:'+data.actor)+button('Display settings','layout'));break;
-  case 'more':drawer('More',Object.entries(screens).slice(1).map(([k,n])=>row(k,n,'','','goto:'+k)).join('')+button('Display settings','layout')+button('Quick guide','help'));break;
+  case 'profile':drawer(data.actor,pair('Access','Partner')+pair('Workspace',sample?'Interactive sample':'ConsoleDen')+button('My account history','person:'+data.actor)+button('Display settings','layout')+signOutButtons());break;
+  case 'more':drawer('More',Object.entries(screens).slice(1).map(([k,n])=>row(k,n,'','','goto:'+k)).join('')+button('Display settings','layout')+button('Quick guide','help')+signOutButtons());break;
   case 'layout':drawer('Display settings',`<p class="muted">Choose which sections appear on your overview.</p><div>${Object.entries(widgets).map(([k,n])=>row(hiddenWidgets.includes(k)?'Plus':'Check',n,hiddenWidgets.includes(k)?'Hidden':'Visible','','widget:'+k)).join('')}</div>${sample?'<h3>Preview interface states</h3><div class="actions">'+button('Loading','preview')+button('Empty','demo:empty')+button('Offline','demo:offline')+button('Error','demo:error')+button('Restricted','demo:access')+'</div>':''}`);break;
   case 'preview':load(true);break;
   case 'help':drawer('Quick guide',`<h3>You paid for delivery</h3><p>Choose “I paid personally” and enter the cost. The amount appears under partner reimbursements. Settle it when the business pays you back.</p>${button('I paid personally','personal:'+data.actor)}<h3>A customer paid you</h3><p>Open the rental request and use its reference throughout. For a payment against an invoice, choose “Collect a rental balance”. Record refundable deposits separately.</p>${button('Rental requests','goto:Rentals')}<h3>Checking a figure</h3><p>Open any overview figure to inspect the entries. Amounts with + or − show changes in business funds. An unsigned amount records an internal change.</p><h3>Fixing a mistake</h3><p>Open the transaction, select “Correct this entry” and add your reason. The journal keeps both records.</p>`);break;
@@ -639,6 +697,7 @@ document.addEventListener('keydown',e=>{
 $('#close').onclick=()=>$('#dialog').close();
 document.addEventListener('change',e=>{
  const t=e.target;
+ if(t.id==='caseStatus'){requestState=t.value;render(false);return}
  if(t.name==='kind'){renderFields();return}
  switch(t.id){
   case 'stockStatus':stockStatus=t.value;break;
